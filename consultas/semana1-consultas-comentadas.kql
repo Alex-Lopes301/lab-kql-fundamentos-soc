@@ -1,0 +1,77 @@
+// Lab KQL — Semana 1: consultas comentadas
+// Ambiente: Azure Data Explorer, cluster público "help", banco "Samples", tabela StormEvents (dados de 2007).
+// Por isso os filtros de tempo usam datas explícitas; ago() entra no Sentinel, com logs recentes.
+
+// 1) Quantas linhas a tabela tem?
+StormEvents
+| count
+
+// 2) Amostra bruta: olhar antes de teorizar
+StormEvents
+| take 5
+
+// 3) where filtra linhas; project escolhe as colunas que importam
+StormEvents
+| where State == "TEXAS" and EventType == "Flood"
+| project StartTime, EndTime, State, EventType, DamageProperty
+| sort by StartTime desc
+| take 10
+
+// 4) summarize + count by: "quem mais aparece?"
+StormEvents
+| summarize Eventos = count() by State
+| top 10 by Eventos desc
+
+// 5) Agrupar por tipo, com média e total de dano
+StormEvents
+| summarize Eventos = count(),
+            DanoTotal = sum(DamageProperty),
+            DanoMedio = avg(DamageProperty)
+  by EventType
+| sort by DanoTotal desc
+
+// 6) extend cria coluna calculada; countif conta só quem atende à condição
+StormEvents
+| extend DanoTotal = DamageProperty + DamageCrops
+| summarize Eventos = count(),
+            EventosCaros = countif(DanoTotal > 1000000)
+  by State
+| where EventosCaros > 0
+| sort by EventosCaros desc
+
+// 7) Série temporal com bin(): eventos por semana
+StormEvents
+| summarize Eventos = count() by bin(StartTime, 7d)
+| sort by StartTime asc
+
+// 8) extend com case: categorizar severidade
+StormEvents
+| extend Severidade = case(
+    DamageProperty > 1000000, "alta",
+    DamageProperty > 100000, "media",
+    "baixa")
+| summarize Eventos = count() by Severidade
+
+// 9) Exercício: coluna verdadeiro/falso a partir de feridos diretos
+StormEvents
+| extend TeveFeridos = InjuriesDirect > 0
+| summarize Eventos = count() by TeveFeridos
+
+// 10) datatable: montar uma tabela na mão e consultar
+let Tentativas = datatable(Usuario:string, IP:string, Falhas:int, Sucesso:bool)
+[
+    "alex",  "192.168.0.10", 12, true,
+    "maria", "192.168.0.25", 3,  false,
+    "joao",  "10.0.0.5",     20, true
+];
+Tentativas
+| where Falhas >= 10 and Sucesso == true
+
+// Tradução para SOC (executar na etapa do Sentinel, ainda não evidenciada):
+// falhas de logon por usuário e IP — semente da regra de força bruta (MITRE T1110)
+// SigninLogs
+// | where TimeGenerated > ago(24h)
+// | where ResultType != 0
+// | summarize Falhas = count() by UserPrincipalName, IPAddress
+// | where Falhas >= 10
+// | sort by Falhas desc
